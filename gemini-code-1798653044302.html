@@ -1,0 +1,202 @@
+<div class="max-w-4xl w-full space-y-6">
+    <header class="text-center">
+        <h1 class="text-3xl font-bold bg-gradient-to-r from-blue-400 to-cyan-300 bg-clip-text text-transparent">
+            Web Image Editor
+        </h1>
+        <p class="text-sm text-slate-400 mt-1">អូសទម្លាក់រូបភាព ដើម្បីកែច្នៃភ្លាមៗ</p>
+    </header>
+
+    <!-- Drop Zone -->
+    <div id="drop-zone" class="p-8 rounded-2xl text-center cursor-pointer flex flex-col items-center justify-center space-y-3">
+        <svg class="w-12 h-12 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>
+        <div>
+            <p class="font-medium text-slate-300">អូសទម្លាក់រូបភាពនៅទីនេះ ឬ <span class="text-blue-400 underline">ចុចដើម្បីជ្រើសរើស</span></p>
+            <p class="text-xs text-slate-500 mt-1">គាំទ្រប្រភេទ JPG, PNG, WEBP</p>
+        </div>
+        <input type="file" id="file-input" accept="image/*" class="hidden">
+    </div>
+
+    <!-- Editor Toolbar & Canvas -->
+    <div id="editor-container" class="hidden space-y-6 bg-slate-800 p-6 rounded-2xl border border-slate-700">
+        
+        <!-- Controls Grid -->
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div class="space-y-1">
+                <label class="text-xs text-slate-400">ពន្លឺ (Brightness)</label>
+                <input type="range" id="brightness" min="0" max="200" value="100" class="w-full">
+            </div>
+            <div class="space-y-1">
+                <label class="text-xs text-slate-400">កម្រិតពណ៌ (Contrast)</label>
+                <input type="range" id="contrast" min="0" max="200" value="100" class="w-full">
+            </div>
+            <div class="space-y-1">
+                <label class="text-xs text-slate-400">តិត្ថិភាព (Saturation)</label>
+                <input type="range" id="saturation" min="0" max="200" value="100" class="w-full">
+            </div>
+            <div class="space-y-1">
+                <label class="text-xs text-slate-400">ស-ខ្មៅ (Grayscale)</label>
+                <input type="range" id="grayscale" min="0" max="100" value="0" class="w-full">
+            </div>
+        </div>
+
+        <!-- Canvas Viewport -->
+        <div class="flex flex-col items-center justify-center bg-slate-950 p-4 rounded-xl min-h-[300px] overflow-auto">
+            <canvas id="canvas" class="max-w-full h-auto rounded shadow-lg"></canvas>
+        </div>
+
+        <!-- Action Buttons -->
+        <div class="flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-slate-700/60">
+            <div class="flex items-center gap-2">
+                <button id="rotate-left" class="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 text-xs rounded-lg transition-colors cursor-pointer">ឆ្វេង 90°</button>
+                <button id="rotate-right" class="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 text-xs rounded-lg transition-colors cursor-pointer">ស្តាំ 90°</button>
+                <button id="reset" class="px-3 py-1.5 bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 text-xs rounded-lg transition-colors cursor-pointer">កំណត់ដើម</button>
+            </div>
+
+            <div class="flex items-center gap-2">
+                <button id="upload-script" class="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-sm rounded-xl transition-all cursor-pointer">
+                    ផ្ញើទៅ Apps Script
+                </button>
+                <button id="download" class="px-5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-medium text-sm rounded-xl shadow-lg shadow-blue-600/30 transition-all cursor-pointer">
+                    ទាញយករូបភាព (Download)
+                </button>
+            </div>
+        </div>
+        <p id="status-msg" class="text-xs text-slate-400 text-right"></p>
+    </div>
+</div>
+
+<script>
+    const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxz45_g6ZzsFxMX8dS6Jb0bdu6s5lxSnUd6gcPXuAgT2Jnx8kqcHN04TWYXeIUu3Bvm/exec';
+
+    const dropZone = document.getElementById('drop-zone');
+    const fileInput = document.getElementById('file-input');
+    const editorContainer = document.getElementById('editor-container');
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const statusMsg = document.getElementById('status-msg');
+
+    let originalImage = null;
+    let currentRotation = 0;
+
+    dropZone.addEventListener('click', () => fileInput.click());
+
+    dropZone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        dropZone.classList.add('hover');
+    });
+
+    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('hover'));
+
+    dropZone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dropZone.classList.remove('hover');
+        if (e.dataTransfer.files.length) {
+            loadImage(e.dataTransfer.files[0]);
+        }
+    });
+
+    fileInput.addEventListener('change', (e) => {
+        if (e.target.files.length) {
+            loadImage(e.target.files[0]);
+        }
+    });
+
+    function loadImage(file) {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            originalImage = new Image();
+            originalImage.onload = () => {
+                currentRotation = 0;
+                canvas.width = originalImage.width;
+                canvas.height = originalImage.height;
+                applyFilters();
+                editorContainer.classList.remove('hidden');
+                statusMsg.textContent = '';
+            };
+            originalImage.src = e.target.result;
+        };
+        reader.readAsDataURL(file);
+    }
+
+    const filters = ['brightness', 'contrast', 'saturation', 'grayscale'];
+    filters.forEach(id => {
+        document.getElementById(id).addEventListener('input', applyFilters);
+    });
+
+    function applyFilters() {
+        if (!originalImage) return;
+
+        const b = document.getElementById('brightness').value;
+        const c = document.getElementById('contrast').value;
+        const s = document.getElementById('saturation').value;
+        const g = document.getElementById('grayscale').value;
+
+        const isRotated90 = currentRotation === 90 || currentRotation === 270;
+        canvas.width = isRotated90 ? originalImage.height : originalImage.width;
+        canvas.height = isRotated90 ? originalImage.width : originalImage.height;
+
+        ctx.save();
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.translate(canvas.width / 2, canvas.height / 2);
+        ctx.rotate((currentRotation * Math.PI) / 180);
+        ctx.filter = `brightness(${b}%) contrast(${c}%) saturate(${s}%) grayscale(${g}%)`;
+        ctx.drawImage(originalImage, -originalImage.width / 2, -originalImage.height / 2);
+        ctx.restore();
+    }
+
+    document.getElementById('rotate-left').addEventListener('click', () => {
+        currentRotation = (currentRotation - 90 + 360) % 360;
+        applyFilters();
+    });
+
+    document.getElementById('rotate-right').addEventListener('click', () => {
+        currentRotation = (currentRotation + 90) % 360;
+        applyFilters();
+    });
+
+    document.getElementById('reset').addEventListener('click', () => {
+        document.getElementById('brightness').value = 100;
+        document.getElementById('contrast').value = 100;
+        document.getElementById('saturation').value = 100;
+        document.getElementById('grayscale').value = 0;
+        currentRotation = 0;
+        applyFilters();
+    });
+
+    document.getElementById('download').addEventListener('click', () => {
+        const link = document.createElement('a');
+        link.download = 'edited-image.png';
+        link.href = canvas.toDataURL('image/png');
+        link.click();
+    });
+
+    document.getElementById('upload-script').addEventListener('click', async () => {
+        if (!originalImage) return;
+
+        const uploadBtn = document.getElementById('upload-script');
+        uploadBtn.disabled = true;
+        statusMsg.textContent = 'កំពុងផ្ញើរូបភាព...';
+
+        try {
+            const dataUrl = canvas.toDataURL('image/png');
+            const base64Data = dataUrl.split(',')[1];
+
+            const formData = new URLSearchParams();
+            formData.append('filename', `edited-${Date.now()}.png`);
+            formData.append('mimeType', 'image/png');
+            formData.append('base64', base64Data);
+
+            const res = await fetch(APPS_SCRIPT_URL, {
+                method: 'POST',
+                body: formData
+            });
+
+            const text = await res.text();
+            statusMsg.textContent = `បានផ្ញើរួចរាល់៖ ${text}`;
+        } catch (err) {
+            statusMsg.textContent = `បរាជ័យក្នុងការផ្ញើ៖ ${err.message}`;
+        } finally {
+            uploadBtn.disabled = false;
+        }
+    });
+</script>
